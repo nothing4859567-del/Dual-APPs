@@ -57,6 +57,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val log = applicationContext.getSharedPreferences("log", MODE_PRIVATE)
+        val old = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            log.edit().putString("crash", e.stackTraceToString().take(1500)).commit()
+            old?.uncaughtException(t, e)
+        }
         if (inside) prepare(this)
         else packageManager.setComponentEnabledSetting(ComponentName(this, InstallActivity::class.java),
             PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP)
@@ -93,6 +99,10 @@ class MainActivity : Activity() {
                 text = label()
                 filter()
             }
+        })
+        root.addView(Button(this).apply {
+            isAllCaps = false; text = "Status report"
+            setOnClickListener { report() }
         })
         root.addView(EditText(this).apply {
             hint = "Search app"; isSingleLine = true
@@ -272,6 +282,21 @@ class MainActivity : Activity() {
                 else -> dpm.setCrossProfileCallerIdDisabled(a, c)
             }
         }.setPositiveButton("OK", null).show()
+    }
+
+    private fun report() {
+        val log = getSharedPreferences("log", MODE_PRIVATE)
+        val allowed = dpm.isProvisioningAllowed(DevicePolicyManager.ACTION_PROVISION_MANAGED_PROFILE)
+        val text = "MUSK Clone 1.5\n" +
+            "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE}\n" +
+            "Profile: ${if (inside) "clone" else "main"}\nSetup allowed: $allowed\n" +
+            "Install: ${log.getString("install", "-")}\nCrash: ${log.getString("crash", "-")}"
+        AlertDialog.Builder(this).setTitle("Status").setMessage(text)
+            .setPositiveButton("Copy") { _, _ ->
+                getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("status", text))
+                toast("Copy hoyeche")
+            }.show()
     }
 
     private fun tap(item: Item) {

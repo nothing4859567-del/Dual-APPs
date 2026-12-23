@@ -21,7 +21,7 @@ class InstallActivity : Activity() {
         }
     }
 
-    private fun end(s: String) { Toast.makeText(this, s, Toast.LENGTH_LONG).show(); finish() }
+    private fun end(s: String) { getSharedPreferences("log", MODE_PRIVATE).edit().putString("install", s).apply(); Toast.makeText(this, s, Toast.LENGTH_LONG).show(); finish() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
