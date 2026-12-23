@@ -40,6 +40,7 @@ class MainActivity : Activity() {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(dp(4), dp(10), dp(4), dp(10))
+                background = glass()
                 addView(ImageView(context).apply {
                     setImageDrawable(item.info?.loadIcon(packageManager) ?: packageManager.defaultActivityIcon)
                     alpha = if (item.frozen) 0.35f else 1f
@@ -80,7 +81,7 @@ class MainActivity : Activity() {
             setOnClickListener { if (inside) wipe() else setup() }
         })
         root.addView(Button(this).apply {
-            isAllCaps = false; text = "PIN / Freeze all"
+            isAllCaps = false; text = "Settings"
             setOnClickListener { more() }
         })
         root.addView(Button(this).apply {
@@ -102,14 +103,31 @@ class MainActivity : Activity() {
                 override fun afterTextChanged(s: Editable?) { query = s.toString(); filter() }
             })
         })
+        val tabs = LinearLayout(this)
+        listOf("All", "Favorite", "Frozen").forEachIndexed { n, name ->
+            tabs.addView(Button(this).apply {
+                text = name; isAllCaps = false; setTextColor(Color.WHITE); background = glass()
+                setOnClickListener { tab = n; filter() }
+            }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), dp(8), dp(4), dp(8)) })
+        }
+        root.addView(tabs)
         root.addView(GridView(this).apply {
-            numColumns = 4
+            numColumns = 4; horizontalSpacing = dp(8); verticalSpacing = dp(8)
             adapter = this@MainActivity.adapter
             setOnItemClickListener { _, _, i, _ -> tap(shown[i]) }
             setOnItemLongClickListener { _, _, i, _ -> hold(shown[i]); true }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         screen = root
+        for (i in 0 until root.childCount) {
+            val v = root.getChildAt(i)
+            if (v is Button || v is EditText) {
+                v.background = glass()
+                (v as TextView).setTextColor(Color.WHITE)
+                v.setPadding(dp(16), dp(8), dp(16), dp(8))
+                (v.layoutParams as LinearLayout.LayoutParams).topMargin = dp(8)
+            }
+        }
     }
 
     override fun onResume() { super.onResume(); load(); gate() }
@@ -174,7 +192,7 @@ class MainActivity : Activity() {
     }
 
     private fun more() {
-        val options = if (inside) arrayOf("PIN set", "Freeze all") else arrayOf("PIN set")
+        val options = if (inside) arrayOf("PIN set", "Freeze all", "Unfreeze all", "Privacy") else arrayOf("PIN set")
         AlertDialog.Builder(this).setItems(options) { _, n ->
             if (n == 0) {
                 val box = pinBox()
@@ -183,9 +201,13 @@ class MainActivity : Activity() {
                         lock.edit().putString("pin", box.text.toString()).apply()
                         okAt = android.os.SystemClock.elapsedRealtime()
                     }.show()
-            } else {
+            } else if (n == 1) {
                 all.filter { !it.frozen && ((it.info?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) == 0 }
                     .forEach { freeze(it.pkg, true) }
+            } else if (n == 2) {
+                frozen().forEach { freeze(it, false) }
+            } else {
+                privacy()
             }
         }.show()
     }
@@ -206,7 +228,7 @@ class MainActivity : Activity() {
     private fun filter() {
         val fav = favorites()
         val sizes = if (view.getBoolean("size", false)) all.associate { it.pkg to size(it.info) } else emptyMap()
-        shown = all.filter { it.name.contains(query, true) }.sortedWith(
+        shown = all.filter { it.name.contains(query, true) && (tab == 0 || tab == 1 && it.pkg in fav || tab == 2 && it.frozen) }.sortedWith(
             compareByDescending<Item> { it.pkg in fav }
                 .thenByDescending { sizes[it.pkg] ?: 0L }
                 .thenBy { it.name.lowercase() })
@@ -228,6 +250,28 @@ class MainActivity : Activity() {
                     Uri.parse("package:${item.pkg}")))
             }.onFailure { toast("App info khola gelo na") }
         }.show()
+    }
+
+    private var tab = 0
+
+    private fun glass() = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0x22FFFFFF) }
+
+    private fun privacy() {
+        val a = admin(this)
+        val labels = arrayOf("Clone app e screenshot bondho", "Copy-paste alada rakho", "Work caller ID bondho")
+        val on = booleanArrayOf(dpm.getScreenCaptureDisabled(a), view.getBoolean("nocopy", false),
+            dpm.getCrossProfileCallerIdDisabled(a))
+        AlertDialog.Builder(this).setTitle("Privacy").setMultiChoiceItems(labels, on) { _, n, c ->
+            when (n) {
+                0 -> dpm.setScreenCaptureDisabled(a, c)
+                1 -> {
+                    val rule = android.os.UserManager.DISALLOW_CROSS_PROFILE_COPY_PASTE
+                    if (c) dpm.addUserRestriction(a, rule) else dpm.clearUserRestriction(a, rule)
+                    view.edit().putBoolean("nocopy", c).apply()
+                }
+                else -> dpm.setCrossProfileCallerIdDisabled(a, c)
+            }
+        }.setPositiveButton("OK", null).show()
     }
 
     private fun tap(item: Item) {
