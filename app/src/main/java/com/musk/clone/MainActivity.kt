@@ -47,6 +47,7 @@ class MainActivity : Activity() {
                 addView(TextView(context).apply {
                     text = if (item.frozen) "${item.name} (frozen)" else item.name
                     textSize = 11f; maxLines = 2; gravity = Gravity.CENTER
+                    if (item.pkg in favorites()) typeface = android.graphics.Typeface.DEFAULT_BOLD
                     setTextColor(Color.WHITE)
                 })
             }
@@ -82,6 +83,16 @@ class MainActivity : Activity() {
             isAllCaps = false; text = "PIN / Freeze all"
             setOnClickListener { more() }
         })
+        root.addView(Button(this).apply {
+            isAllCaps = false
+            fun label() = if (view.getBoolean("size", false)) "Sort: Size" else "Sort: Name"
+            text = label()
+            setOnClickListener {
+                view.edit().putBoolean("size", !view.getBoolean("size", false)).apply()
+                text = label()
+                filter()
+            }
+        })
         root.addView(EditText(this).apply {
             hint = "Search app"; isSingleLine = true
             setTextColor(Color.WHITE); setHintTextColor(0x80FFFFFF.toInt())
@@ -95,6 +106,7 @@ class MainActivity : Activity() {
             numColumns = 4
             adapter = this@MainActivity.adapter
             setOnItemClickListener { _, _, i, _ -> tap(shown[i]) }
+            setOnItemLongClickListener { _, _, i, _ -> hold(shown[i]); true }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         screen = root
@@ -192,8 +204,30 @@ class MainActivity : Activity() {
     }
 
     private fun filter() {
-        shown = all.filter { it.name.contains(query, true) }
+        val fav = favorites()
+        val sizes = if (view.getBoolean("size", false)) all.associate { it.pkg to size(it.info) } else emptyMap()
+        shown = all.filter { it.name.contains(query, true) }.sortedWith(
+            compareByDescending<Item> { it.pkg in fav }
+                .thenByDescending { sizes[it.pkg] ?: 0L }
+                .thenBy { it.name.lowercase() })
         adapter.notifyDataSetChanged()
+    }
+
+    private val view by lazy { getSharedPreferences("view", MODE_PRIVATE) }
+    private fun favorites() = view.getStringSet("fav", emptySet())!!.toSet()
+
+    private fun hold(item: Item) {
+        val fav = item.pkg in favorites()
+        val options = arrayOf(if (fav) "Favorite theke shorao" else "Favorite koro", "App info")
+        AlertDialog.Builder(this).setTitle(item.name).setItems(options) { _, n ->
+            if (n == 0) {
+                view.edit().putStringSet("fav", if (fav) favorites() - item.pkg else favorites() + item.pkg).apply()
+                filter()
+            } else runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.parse("package:${item.pkg}")))
+            }.onFailure { toast("App info khola gelo na") }
+        }.show()
     }
 
     private fun tap(item: Item) {
