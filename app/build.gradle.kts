@@ -5,7 +5,7 @@ plugins {
 android {
     namespace = "com.musk.clone"
     compileSdk = 35
-    defaultConfig { applicationId = "com.musk.clone"; minSdk = 28; targetSdk = 34; versionCode = 1; versionName = "1.0" }
+    defaultConfig { applicationId = "com.musk.clone"; minSdk = 28; targetSdk = 34; versionCode = 2; versionName = "1.1" }
     signingConfigs { getByName("debug") { storeFile = file("debug.keystore") } }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
