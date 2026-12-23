@@ -78,6 +78,10 @@ class MainActivity : Activity() {
             text = if (inside) "Profile muchhe felo" else "Work profile setup"
             setOnClickListener { if (inside) wipe() else setup() }
         })
+        root.addView(Button(this).apply {
+            isAllCaps = false; text = "PIN / Freeze all"
+            setOnClickListener { more() }
+        })
         root.addView(EditText(this).apply {
             hint = "Search app"; isSingleLine = true
             setTextColor(Color.WHITE); setHintTextColor(0x80FFFFFF.toInt())
@@ -93,9 +97,86 @@ class MainActivity : Activity() {
             setOnItemClickListener { _, _, i, _ -> tap(shown[i]) }
         }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        screen = root
     }
 
-    override fun onResume() { super.onResume(); load() }
+    override fun onResume() { super.onResume(); load(); gate() }
+
+    override fun onPause() {
+        super.onPause()
+        if (!asking && screen?.visibility == View.VISIBLE) okAt = android.os.SystemClock.elapsedRealtime()
+    }
+
+    companion object { var okAt = 0L }
+    private var screen: View? = null
+    private var asking = false
+    private val lock by lazy { getSharedPreferences("lock", MODE_PRIVATE) }
+
+    private fun pinBox() = EditText(this).apply {
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+    }
+
+    private fun gate() {
+        val pin = lock.getString("pin", "")!!
+        val fresh = okAt != 0L && android.os.SystemClock.elapsedRealtime() - okAt < 60000
+        if (pin.isEmpty() || fresh) { screen?.visibility = View.VISIBLE; runShortcut(); return }
+        if (asking) return
+        asking = true
+        screen?.visibility = View.INVISIBLE
+        val box = pinBox()
+        AlertDialog.Builder(this).setTitle("PIN din").setView(box).setCancelable(false)
+            .setPositiveButton("OK") { _, _ ->
+                asking = false
+                if (box.text.toString() == pin) {
+                    okAt = android.os.SystemClock.elapsedRealtime()
+                    screen?.visibility = View.VISIBLE
+                    runShortcut()
+                } else { toast("Bhul PIN"); finish() }
+            }.show()
+    }
+
+    private fun runShortcut() {
+        val pkg = intent.getStringExtra("pkg") ?: return
+        intent.removeExtra("pkg")
+        if (pkg in frozen()) freeze(pkg, false)
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) toast("App paoa jay ni") else { startActivity(launch); finish() }
+    }
+
+    private fun size(info: ApplicationInfo?): Long {
+        if (info == null) return 0
+        return (listOf(info.sourceDir) + (info.splitSourceDirs ?: emptyArray()))
+            .sumOf { File(it).length() } / 1048576
+    }
+
+    private fun shortcut(item: Item) {
+        val manager = getSystemService(ShortcutManager::class.java)
+        if (!manager.isRequestPinShortcutSupported) return toast("Ei launcher e shortcut hoy na")
+        val icon = item.info?.loadIcon(packageManager) ?: packageManager.defaultActivityIcon
+        val bitmap = android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888)
+        icon.setBounds(0, 0, 192, 192)
+        icon.draw(android.graphics.Canvas(bitmap))
+        val open = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW).putExtra("pkg", item.pkg)
+        manager.requestPinShortcut(ShortcutInfo.Builder(this, item.pkg).setShortLabel(item.name)
+            .setIcon(android.graphics.drawable.Icon.createWithBitmap(bitmap)).setIntent(open).build(), null)
+    }
+
+    private fun more() {
+        val options = if (inside) arrayOf("PIN set", "Freeze all") else arrayOf("PIN set")
+        AlertDialog.Builder(this).setItems(options) { _, n ->
+            if (n == 0) {
+                val box = pinBox()
+                AlertDialog.Builder(this).setTitle("Notun PIN (khali = lock off)").setView(box)
+                    .setPositiveButton("Save") { _, _ ->
+                        lock.edit().putString("pin", box.text.toString()).apply()
+                        okAt = android.os.SystemClock.elapsedRealtime()
+                    }.show()
+            } else {
+                all.filter { !it.frozen && ((it.info?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) == 0 }
+                    .forEach { freeze(it.pkg, true) }
+            }
+        }.show()
+    }
 
     private fun load() {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -123,11 +204,12 @@ class MainActivity : Activity() {
             return
         }
         val system = ((item.info?.flags ?: 0) and ApplicationInfo.FLAG_SYSTEM) != 0
-        val options = if (system) arrayOf("Open", "Freeze") else arrayOf("Open", "Freeze", "Remove")
-        AlertDialog.Builder(this).setTitle(item.name).setItems(options) { _, n ->
+        val options = if (system) arrayOf("Open", "Freeze", "Shortcut") else arrayOf("Open", "Freeze", "Shortcut", "Remove")
+        AlertDialog.Builder(this).setTitle("${item.name} (${size(item.info)} MB)").setItems(options) { _, n ->
             when (n) {
                 0 -> packageManager.getLaunchIntentForPackage(item.pkg)?.let { startActivity(it) }
                 1 -> freeze(item.pkg, true)
+                2 -> shortcut(item)
                 else -> startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${item.pkg}")))
             }
         }.show()
