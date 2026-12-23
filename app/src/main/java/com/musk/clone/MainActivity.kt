@@ -293,7 +293,7 @@ class MainActivity : Activity() {
             "Install: ${log.getString("install", "-")}\nCrash: ${log.getString("crash", "-")}"
         AlertDialog.Builder(this).setTitle("Status").setMessage(text)
             .setPositiveButton("Copy") { _, _ ->
-                getSystemService(ClipboardManager::class.java)
+                getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(ClipData.newPlainText("status", text))
                 toast("Copy hoyeche")
             }.show()
